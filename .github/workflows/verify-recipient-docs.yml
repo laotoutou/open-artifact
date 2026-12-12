@@ -1,0 +1,47 @@
+name: Verify recipient docs
+
+on:
+  push:
+    branches: ['ci/verify-recipient-docs']
+
+permissions:
+  contents: read
+
+jobs:
+  site-and-recipient:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci
+        working-directory: website
+      - run: npx playwright install --with-deps chromium
+        working-directory: website
+      - name: Verify signed-out recipient behavior on release v0.1.17
+        working-directory: website
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/open-artifact"
+          cd "$RUNNER_TEMP/open-artifact"
+          release=open-artifact-x86_64-unknown-linux-musl
+          gh release download v0.1.17 -R dusanstanojeviccs/open-artifact --pattern "$release.tar.gz" --pattern checksums.txt
+          grep -F "$release.tar.gz" checksums.txt | sha256sum -c
+          tar -xzf "$release.tar.gz"
+          OPEN_ARTIFACT_TEST_RUNTIME="$PWD/$release" node "$GITHUB_WORKSPACE/website/verify-recipient.mjs"
+      - run: npm run build
+        working-directory: website
+      - run: npm test
+        working-directory: website
+      - name: Check the link in the website export
+        working-directory: website
+        run: |
+          grep -Fq 'https://cloudbrowser.tv/browser-in-browser' out/docs/using-artifacts/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: built-artifact-guide
+          path: website/out/docs/using-artifacts/index.html
